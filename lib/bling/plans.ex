@@ -13,10 +13,14 @@ defmodule Bling.Plans do
         stripe_opts
       )
 
-    with {:ok, %{data: prices}} <- Stripe.Price.list(params) do
-      Enum.each(prices, &upsert_from_stripe/1)
-      :ok
-    end
+  with {:ok, %{data: prices}} <- Stripe.Price.list(params) do
+    prices
+
+    |> Enum.reject(&Map.has_key?(&1.metadata || %{}, "base_stripe_price_id"))
+    |> Enum.each(&upsert_from_stripe/1)
+
+    :ok
+  end
   end
 
   def upsert_from_stripe(%Stripe.Price{} = price) do
