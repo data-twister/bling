@@ -4,7 +4,7 @@ defmodule Bling.MixProject do
   def project do
     [
       app: :bling,
-      version: "0.5.0",
+      version: "0.6.0",
       elixir: "~> 1.14",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
@@ -12,7 +12,7 @@ defmodule Bling.MixProject do
       package: [
         licenses: ["MIT"],
         links: %{
-          "GitHub" => "https://github.com/ozziexsh/bling"
+          "GitHub" => "https://github.com"
         },
         files: ~w(priv/static lib stubs mix.exs README.md .formatter.exs)
       ],
@@ -29,14 +29,12 @@ defmodule Bling.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
 
-  # Run "mix help compile.app" to learn about applications.
   def application do
     [
       extra_applications: [:logger]
     ]
   end
 
-  # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
       {:ex_doc, "~> 0.40.3"},
@@ -45,6 +43,8 @@ defmodule Bling.MixProject do
       {:phoenix_live_view, "~> 1.2.0"},
       {:plug, "~> 1.18"},
       {:stripity_stripe, "~> 3.3.0"},
+      {:braintree, "~> 0.17"},
+      {:req, "~> 0.5"},
       {:postgrex, ">= 0.0.0", only: :test},
       {:faker, "~> 0.19", only: :test},
       {:jason, "~> 1.4"}

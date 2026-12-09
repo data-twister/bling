@@ -2,7 +2,7 @@
 import { onMount } from 'svelte';
 import { props } from './store';
 import type { Props } from './types';
-import { getStripe } from './stripe';
+import { getProvider, getStripe } from './stripe';
 import { storePaymentMethod } from './api';
 import Modal from './components/Modal.svelte';
 import PaymentElement from './components/PaymentElement.svelte';
@@ -19,6 +19,7 @@ export let _props: Props;
 
 $props = _props;
 
+const provider = $props.provider || getProvider();
 const stripe = getStripe();
 
 let paymentIntent = $props.payment_intent;
@@ -35,12 +36,16 @@ let pageError = '';
 let returnUrl = $props.finalize_url;
 
 onMount(() => {
-  checkForSetupIntent();
-  checkForPaymentIntent();
+  if (provider === 'stripe') {
+    checkForSetupIntent();
+    checkForPaymentIntent();
+  } else if ($props.plan_id || setupIntent?.status === 'requires_payment_method') {
+    openSetupModal();
+  }
 });
 
 async function checkForPaymentIntent() {
-  if (!paymentIntent) {
+  if (!paymentIntent || !stripe) {
     return;
   }
   pageLoading = true;
@@ -72,7 +77,7 @@ async function checkForPaymentIntent() {
 }
 
 async function checkForSetupIntent() {
-  if (!setupIntent) {
+  if (!setupIntent || !stripe) {
     return;
   }
   pageLoading = true;
@@ -105,6 +110,15 @@ function closePaymentModal() {
 }
 
 async function onPaymentSuccess(paymentResult: { props: Props }) {
+  if (provider !== 'stripe') {
+    paymentModalStatus = SetupPaymentStatus.Success;
+    paymentModalMessage = 'Payment method updated. You will be redirected.';
+    setTimeout(() => {
+      window.location.href = $props.return_to;
+    }, 2000);
+    return;
+  }
+
   paymentModalStatus = SetupPaymentStatus.ConfirmingPayment;
   const response = await stripe.confirmPayment({
     clientSecret: paymentIntent.client_secret,
@@ -227,8 +241,9 @@ function onSetupSuccess() {
           </div>
         {:else if setupIntent.status === 'requires_payment_method'}
           <p>
-            We failed to setup your payment method. Please try a different
-            payment method and try again.
+            {provider === 'stripe'
+              ? 'We failed to setup your payment method. Please try a different payment method and try again.'
+              : 'Add or update your payment method below to continue.'}
           </p>
           <div class="mt-5">
             <button
@@ -236,7 +251,7 @@ function onSetupSuccess() {
               type="button"
               class="inline-flex items-center rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
             >
-              Update payment method
+              {provider === 'stripe' ? 'Update payment method' : 'Enter payment method'}
             </button>
           </div>
         {:else if setupIntent.status === 'processing'}

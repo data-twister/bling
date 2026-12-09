@@ -1,16 +1,47 @@
-<html>
-    <head>
-        <title>Billing Portal</title>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="csrf-token" content={Phoenix.Controller.get_csrf_token()} />
-        <meta name="stripe-pk" content={Application.get_env(:stripity_stripe, :public_key)} />
-        <link phx-track-static rel="stylesheet" href="/assets/bling/style.css" />
-        <script phx-track-static src="https://js.stripe.com/v3/"></script>
-        <script phx-track-static type="module" src="/assets/bling/bling.js"></script>
-    </head>
+<% {provider_mod, creds} = Bling.Provider.active(assigns[:customer]) %>
+<% provider_name = provider_mod |> Module.split() |> List.last() |> String.downcase() %>
+<% is_prod = to_string(creds[:environment] || creds["environment"]) == "production" %>
+<% pk =
+  case provider_name do
+    "square" ->
+      app_id = creds[:application_id] || creds["application_id"] || ""
+      loc_id = creds[:location_id] || creds["location_id"] || ""
+      "#{app_id}:#{loc_id}"
 
-    <body class="bg-zinc-50">
-        <%= @inner_content %>
-    </body>
+    _ ->
+      creds[:public_key] || creds["public_key"] || Application.get_env(:stripity_stripe, :public_key)
+  end %>
+<html>
+  <head>
+    <title>Billing Portal</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="csrf-token" content={Phoenix.Controller.get_csrf_token()} />
+    <meta name="stripe-pk" content={pk} />
+    <meta name="billing-provider" content={provider_name} />
+    <meta name="billing-pk" content={pk} />
+    <link phx-track-static rel="stylesheet" href="/assets/bling/style.css" />
+
+    <%= case provider_name do %>
+      <% "stripe" -> %>
+        <script phx-track-static src="https://stripe.com"></script>
+      <% "braintree" -> %>
+        <script phx-track-static src="https://braintreegateway.com"></script>
+      <% "square" -> %>
+        <script
+          phx-track-static
+          src={
+            if is_prod,
+              do: "https://squarecdn.com",
+              else: "https://squarecdn.com"
+          }
+        ></script>
+    <% end %>
+
+    <script phx-track-static type="module" src="/assets/bling/bling.js"></script>
+  </head>
+
+  <body class="bg-zinc-50">
+    <%= @inner_content %>
+  </body>
 </html>

@@ -9,6 +9,7 @@ defmodule <%= @module_name %>.Subscriptions.Subscription do
     field :stripe_status, :string
     field :customer_id, :integer
     field :customer_type, :string
+    field :provider, :string, default: "stripe"
     has_many :subscription_items, <%= @module_name %>.Subscriptions.SubscriptionItem
 
     timestamps(type: :utc_datetime)

@@ -14,6 +14,7 @@ defmodule <%= @module_name %>.Subscriptions.Plan do
     field :billing_scheme, :string, default: "per_unit"
     field :usage_type, :string, default: "licensed"
     field :meter_event_name, :string
+    field :provider, :string, default: "stripe"
     field :tiers, {:array, :map}, default: []
     field :active, :boolean, default: true
     field :metadata, :map, default: %{}
@@ -30,6 +31,6 @@ defmodule <%= @module_name %>.Subscriptions.Plan do
       :active, :metadata
     ])
     |> validate_required([:stripe_price_id, :stripe_product_id, :name])
-    |> unique_constraint(:stripe_price_id)
+    |> unique_constraint([:provider, :stripe_price_id])
   end
 end

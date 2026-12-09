@@ -9,13 +9,25 @@ url.search = '';
 
 export const api = wretch(url.toString(), { mode: 'cors' }).headers({
   'x-csrf-token': document
-    .querySelector('meta[name="csrf-token"]')
-    .getAttribute('content'),
+    .querySelector('meta[name="csrf-token"]')!
+    .getAttribute('content')!,
 });
 
-export function storePaymentMethod(paymentMethodId: string) {
+export function setupPayment() {
   return api
-    .url('/store-payment')
-    .post({ payment_method_id: paymentMethodId })
+    .url('/setup-payment')
+    .post()
+    .json<{ client_secret: string }>();
+}
+
+export function storePaymentMethod(paymentMethodId: string, planId?: string | null) {
+  const endpoint = props.provider === 'stripe' ? '/store-payment' : '/payment-method';
+
+  return api
+    .url(endpoint)
+    .post({
+      payment_method_id: paymentMethodId,
+      ...(planId ? { plan: planId } : {}),
+    })
     .json<{ props: Props }>();
 }

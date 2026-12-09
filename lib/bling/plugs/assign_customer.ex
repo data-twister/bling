@@ -1,3 +1,4 @@
+# lib/bling/plugs/assign_customer.ex
 defmodule Bling.Plugs.AssignCustomer do
   @moduledoc false
 
@@ -12,7 +13,7 @@ defmodule Bling.Plugs.AssignCustomer do
          customer when not is_nil(customer) <- repo.get_by(schema, id: customer_id),
          {:auth, true} <-
            {:auth, Bling.Util.maybe_call({bling, :can_manage_billing?, [conn, customer]}, false)},
-         customer <- maybe_create_stripe_customer(customer) do
+         customer <- maybe_create_provider_customer(customer) do
       conn |> Plug.Conn.assign(:customer, customer)
     else
       {:auth, _} ->
@@ -29,11 +30,21 @@ defmodule Bling.Plugs.AssignCustomer do
     end
   end
 
-  defp maybe_create_stripe_customer(customer) do
+  defp maybe_create_provider_customer(customer) do
     if customer.stripe_id do
       customer
     else
-      Bling.Customers.create_stripe_customer(customer)
+      {mod, creds} = Bling.Provider.active(customer)
+
+      case mod.create_customer(customer, creds) do
+        {:ok, provider_customer_id} ->
+          customer
+          |> Ecto.Changeset.change(%{stripe_id: provider_customer_id})
+          |> Bling.repo().update!()
+
+        _ ->
+          customer
+      end
     end
   end
 end

@@ -1,3 +1,4 @@
+# lib/bling/controllers/bling_controller.ex
 defmodule Bling.Controllers.BlingController do
   @moduledoc false
 
@@ -10,7 +11,7 @@ defmodule Bling.Controllers.BlingController do
   def finalize(conn, _params) do
     props = get_props(conn)
 
-    if props.payment_intent || props.setup_intent do
+    if props.payment_intent || props.setup_intent || props.provider != "stripe" do
       conn
       |> assign(:props, props)
       |> render(:finalize)
@@ -20,17 +21,29 @@ defmodule Bling.Controllers.BlingController do
   end
 
   def setup_payment(conn, _params) do
-    intent = Bling.Customers.create_setup_intent(conn.assigns.customer)
+    {mod, creds} = Bling.Provider.active(conn.assigns.customer)
 
-    conn |> json(%{client_secret: intent.client_secret})
+    case mod.create_setup_token(conn.assigns.customer, creds) do
+      {:ok, token_payload} ->
+        json(conn, token_payload)
+
+      {:error, reason} ->
+        conn |> put_status(422) |> json(%{error: inspect(reason)})
+    end
   end
 
   def store_payment_method(conn, params) do
-    customer =
-      conn.assigns.customer
-      |> Bling.Customers.update_default_payment_method(params["payment_method_id"])
+    {mod, creds} = Bling.Provider.active(conn.assigns.customer)
+    token = params["payment_method_id"] || params["nonce"]
 
-    conn |> assign(:customer, customer) |> json(%{props: get_props(conn)})
+    case mod.store_payment_method(conn.assigns.customer, token, params, creds) do
+      {:ok, customer} ->
+        conn = assign(conn, :customer, customer)
+        json(conn, %{props: get_props(conn)})
+
+      {:error, reason} ->
+        conn |> put_status(422) |> json(%{error: inspect(reason)})
+    end
   end
 
   defp get_props(conn) do
@@ -40,38 +53,25 @@ defmodule Bling.Controllers.BlingController do
     finalize_url = router.bling_finalize_url(conn, :finalize, customer_type, customer_id)
     base_url = String.replace_trailing(finalize_url, "/finalize", "")
 
+    {mod, creds} = Bling.Provider.active(conn.assigns.customer)
+    provider_name = mod |> Module.split() |> List.last() |> String.downcase()
+
+    intents =
+      case mod.retrieve_intent(conn.assigns.customer, conn.params, creds) do
+        {:ok, map} -> map
+        _ -> %{payment_intent: nil, setup_intent: nil}
+      end
+
     %{
+      provider: provider_name,
+      plan_id: conn.params["plan"],
       finalize_url: finalize_url,
       base_url: base_url,
-      return_to: "/",
-      payment_intent: maybe_get_payment_intent(conn),
-      setup_intent: maybe_get_setup_intent(conn),
+      return_to: conn.params["return_to"] || "/settings/billing",
+      payment_intent: intents[:payment_intent],
+      setup_intent: intents[:setup_intent],
       payment_method: get_payment_method(conn.assigns.customer)
     }
-  end
-
-  defp maybe_get_setup_intent(conn) do
-    id = Map.get(conn.params, "setup_intent")
-
-    with id when not is_nil(id) <- id,
-         {:ok, intent} <- Stripe.SetupIntent.retrieve(id, %{}),
-         true <- intent.customer == conn.assigns.customer.stripe_id do
-      Map.take(intent, [:id, :client_secret, :status, :payment_method])
-    else
-      _ -> nil
-    end
-  end
-
-  defp maybe_get_payment_intent(conn) do
-    id = Map.get(conn.params, "payment_intent")
-
-    with id when not is_nil(id) <- id,
-         {:ok, intent} <- Stripe.PaymentIntent.retrieve(id, %{}),
-         true <- intent.customer == conn.assigns.customer.stripe_id do
-      Map.take(intent, [:id, :client_secret, :amount, :currency, :status])
-    else
-      _ -> nil
-    end
   end
 
   defp get_payment_method(%{payment_id: nil}), do: nil

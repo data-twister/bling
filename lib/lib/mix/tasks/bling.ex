@@ -61,4 +61,32 @@ defmodule Bling do
       repo().get_by(schema, stripe_id: stripe_id)
     end)
   end
+  
+def checkout_session(customer, tier, opts \\ []) do
+  {mod, creds} = Bling.Provider.active(customer)
+  mod.create_checkout_session(customer, tier, opts, creds)
+end
+
+def swap_subscription(customer, sub, tier) do
+  {mod, creds} = Bling.Provider.for_provider(sub.provider)
+  mod.swap_subscription(customer, sub.stripe_id, tier, creds)
+end
+
+def billing_portal_url(customer, return_url) do
+  {mod, creds} = Bling.Provider.active(customer)
+  mod.billing_portal_url(customer, return_url, creds)
+end
+
+# Update lib/bling/meters.ex
+def record_event(customer, event_name, quantity, opts \\ []) do
+  provider =
+    case active_subscription(customer) do
+      %{provider: p} when is_binary(p) -> p
+      _ -> elem(Bling.Provider.active(customer), 0)
+    end
+
+  {mod, creds} = Bling.Provider.for_provider(provider)
+  mod.record_meter_event(customer, event_name, quantity, opts, creds)
+end
+
 end

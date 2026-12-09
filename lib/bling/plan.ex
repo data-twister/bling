@@ -1,8 +1,10 @@
+# lib/bling/plan.ex
 defmodule Bling.Plan do
   use Ecto.Schema
   import Ecto.Changeset
 
   schema "plans" do
+    field :provider, :string, default: "stripe"
     field :stripe_price_id, :string
     field :stripe_product_id, :string
     field :name, :string
@@ -24,12 +26,12 @@ defmodule Bling.Plan do
   def changeset(plan, attrs) do
     plan
     |> cast(attrs, [
-      :stripe_price_id, :stripe_product_id, :name, :description,
+      :provider, :stripe_price_id, :stripe_product_id, :name, :description,
       :unit_amount, :unit_amount_decimal, :currency, :interval,
       :billing_scheme, :usage_type, :meter_event_name, :tiers,
       :active, :metadata
     ])
-    |> validate_required([:stripe_price_id, :stripe_product_id, :name])
-    |> unique_constraint(:stripe_price_id)
+    |> validate_required([:provider, :stripe_price_id, :stripe_product_id, :name])
+    |> unique_constraint([:provider, :stripe_price_id])
   end
 end
