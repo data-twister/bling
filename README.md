@@ -3,19 +3,19 @@ Bling
 If you'd like a ready-to-go interface for adding subscriptions to your Phoenix applications, check out the free product Bankroll which is built on top of this library.
 Bling gives you an easy way to manage common recurring and metered billing scenarios in your own Phoenix app across Stripe, Braintree, and Square using a unified provider architecture and runtime cache resolver.
 This package is almost entirely headless, meaning you are free to implement your subscription management interface however you please. Instead of a prebuilt UI, it provides schemas, provider adapters, and functions to handle these common scenarios:
-• Multi-provider billing (Stripe, Braintree, and Square) with runtime provider switching
+• Multi-provider billing (**Stripe**, **Braintree** **Square**, **Adyen**, and custom 
 • Creating subscriptions, checkout sessions, and billing portal redirects
 • Changing plans / swapping tiers
 • Cancelling & resuming subscriptions
 • Subscription trials (card-upfront and generic trials)
 • Multiple subscriptions per customer
 • Subscriptions with quantities (per-seat)
-• Metered usage tracking (Stripe Billing Meters for Stripe; Bling.UsageRecord local metering ledger for Braintree & Square)
+• Metered usage tracking (`Stripe Billing Meters` for Stripe; `Bling.UsageRecord` local metering ledger for Braintree, Square, Adyen, and custom providers)
 • Checking subscription status (active?, trial?, grace_period?, ended?)
 • Saving a customer's default payment method
 • Using any Ecto schema as a customer (User, Organization, Team, etc.)
-• Responding to webhooks across all providers via Bling.WebhookPlug
-• An isolated payment & setup resolution page (/billing/:customer_type/:customer_id/finalize) supporting Stripe Elements, Braintree Drop-in, and Square Web Payments
+• Responding to webhooks across all providers via `Bling.WebhookPlug` (including legacy `/webhooks/stripe` compatibility)
+• An isolated payment & setup resolution page (`/billing/:customer_type/:customer_id/finalize`) supporting Stripe Elements, Braintree Drop-in, Square Web Payments, and Adyen Drop-in
 This package is influenced heavily by Laravel Cashier.
 
 Table of Contents
@@ -139,12 +139,16 @@ Multi-Provider Configuration & Cache Resolver
 Bling supports switching active billing providers (:stripe, :braintree, or :square) and rotating API credentials at runtime from an ETS cache or database without restarting your application.
 Implement a provider_resolver module exposing current_provider/1 and credentials/1:
 ```elixir
+Implement a `provider_resolver` module exposing `current_provider/1` and `credentials/1` (plus optional `module_for/1` and `resolve_slug/1` if you hot-load dynamically compiled provider plugins):
+
+```elixir
 defmodule MyApp.Billing.ProviderResolver do
-  @supported [:stripe, :braintree, :square]
+  @built_in [:stripe, :braintree, :square, :adyen]
 
   def current_provider(_context \\ nil) do
     case MyApp.Settings.get(:active_billing_provider) do
-      p when p in @supported -> p
+      p when p in @built_in -> p
+      p when is_atom(p) and not is_nil(p) -> p
       _ -> :braintree
     end
   end
@@ -152,7 +156,20 @@ defmodule MyApp.Billing.ProviderResolver do
   def credentials(provider) do
     MyApp.Settings.get(:"billing_credentials_#{provider}") || %{}
   end
+
+  # Optional: resolve dynamically compiled/signed provider modules by key or webhook slug
+  def module_for(provider_key), do: MyApp.ProviderRegistry.fetch_module!(provider_key)
+  def resolve_slug(slug), do: MyApp.ProviderRegistry.resolve_slug(slug)
 end
+```
+
+### Expected Credential Map Keys per Provider
+
+- **`:stripe`**: `%{api_key: "sk_...", public_key: "pk_...", webhook_secret: "whsec_..."}`
+- **`:braintree`**: `%{environment: "sandbox" | "production", merchant_id: "...", public_key: "...", private_key: "..."}`
+- **`:square`**: `%{environment: "sandbox" | "production", api_key: "...", application_id: "...", location_id: "...", overage_rates: %{"event_name" => 50}}`
+- **`:adyen`**: `%{environment: "test" | "production", api_key: "...", client_key: "...", merchant_account: "...", live_url_prefix: "...", overage_rates: %{"event_name" => 50}}`
+
 ```
 
 Expected Credential Map Keys per Provider
@@ -236,4 +253,119 @@ Creating Subscriptions
 ```elixir
 Bling.Customers.create_subscription(
   customer,
+```
+
+## Webhooks
+
+`Bling.WebhookPlug` exposes provider-specific webhook endpoints automatically while preserving backwards compatibility with legacy Stripe endpoints:
+
+- **Stripe (Legacy & Unified):** `POST /webhooks/stripe` and `POST /webhooks/billing/stripe`
+- **Braintree:** `POST /webhooks/billing/braintree`
+- **Square:** `POST /webhooks/billing/square`
+- **Adyen:** `POST /webhooks/billing/adyen`
+- **Dynamic Registry Plugins:** `POST /webhooks/billing/:slug` (resolved via `provider_resolver.resolve_slug/1`)
+
+For Stripe, register at least the following events in your Stripe Dashboard:
+
+- `customer.deleted`, `customer.updated`
+- `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`
+- `invoice.payment_action_required`, `invoice.payment.failed`
+- `price.created`, `price.updated`, `price.deleted`, `product.updated`
+
+## Payment Failure Notifications
+
+You likely want to notify your customers when a recurring payment fails or requires extra authentication. For Stripe webhooks, implement `handle_stripe_webhook_event/1` in your `MyApp.Bling` module to email customers a link to `/billing/:type/:id/finalize?payment_intent=#{invoice.payment_intent}` when `invoice.payment_action_required` or `invoice.payment.failed` fires:
+
+```elixir
+defmodule MyApp.Bling do
+  @behaviour Bling
+
+  def handle_stripe_webhook_event(%Stripe.Event{} = event) do
+    case event.type do
+      "invoice.payment_action_required" ->
+        send_payment_failure_email(event.data.object)
+
+      "invoice.payment.failed" ->
+        send_payment_failure_email(event.data.object)
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp send_payment_failure_email(%Stripe.Invoice{} = invoice) do
+    customer = Bling.customer_from_stripe_id(invoice.customer)
+    type = Bling.customer_type_from_struct(customer)
+
+    finalize_url =
+      url(~p"/billing/#{type}/#{customer.id}/finalize?payment_intent=#{invoice.payment_intent}")
+
+    email_body = """
+    Your payment method requires additional action in order to proceed.
+
+    Please visit the following link to resolve this issue to ensure your subscription remains active:
+
+    #{finalize_url}
+    """
+
+    import Swoosh.Email
+
+    new()
+    |> to(customer.email)
+    |> from({"MyApp", "contact@example.com"})
+    |> subject("[Action Required] We failed to process your last payment")
+    |> text_body(email_body)
+    |> MyApp.Mailer.deliver()
+
+    :ok
+  end
+end
+```
+
+## Contributing
+
+Contributions are always welcome. Please open issues and submit pull requests with proper tests included.
+
+### Running Tests
+
+Start the Postgres container:
+
+```shell
+docker compose up -d
+```
+
+Run the multi-provider and local metering unit tests (no external API keys required):
+
+```shell
+MIX_ENV=test mix ecto.migrate
+mix test test/bling/multi_provider_test.exs
+```
+
+To run the full Stripe integration suite, configure `config/test.secret.exs` with your test Stripe API key and product/price IDs, then run `mix test`:
+
+```elixir
+import Config
+
+config :stripity_stripe, api_key: ""
+
+config :bling, ecto_repos: [BlingTest.Repo]
+
+config :bling, BlingTest.Repo,
+  username: "postgres",
+  password: "postgres",
+  database: "bling_test",
+  hostname: "localhost",
+  pool: Ecto.Adapters.SQL.Sandbox
+
+config :bling,
+  products: [
+    pro: "prod_123",
+    plus: "prod_456"
+  ],
+  prices: [
+    plus_monthly: "price_123",
+    plus_yearly: "price_456",
+    pro_monthly: "price_789",
+    pro_yearly: "price_abc"
+  ]
 ```

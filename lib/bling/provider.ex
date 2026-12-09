@@ -67,7 +67,21 @@ defmodule Bling.Provider do
     {module_for(provider_key), credentials_for(provider_key, resolver)}
   end
 
-  def module_for(key), do: Map.fetch!(@providers, key)
+  def module_for(mod) when is_atom(mod) do
+    case Map.fetch(@providers, mod) do
+      {:ok, built_in} ->
+        built_in
+
+      :error ->
+        resolver = Application.get_env(:bling, :provider_resolver)
+
+        if resolver && function_exported?(resolver, :module_for, 1) do
+          resolver.module_for(mod)
+        else
+          mod
+        end
+    end
+  end  
 
   defp credentials_for(key, nil), do: Application.get_env(:bling, key, []) |> Map.new()
   defp credentials_for(key, resolver), do: resolver.credentials(key)
