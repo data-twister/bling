@@ -59,16 +59,24 @@ defmodule Bling.Provider do
     end
   end
 
-  def for_provider(provider_key) when is_binary(provider_key),
-    do: for_provider(String.to_existing_atom(provider_key))
+  def for_provider(provider_key) when is_binary(provider_key) do
+    key =
+      case Enum.find(Map.keys(@providers), &(to_string(&1) == provider_key)) do
+        nil -> provider_key
+        atom -> atom
+      end
+
+    resolver = Application.get_env(:bling, :provider_resolver)
+    {module_for(key), credentials_for(key, resolver)}
+  end
 
   def for_provider(provider_key) when is_atom(provider_key) do
     resolver = Application.get_env(:bling, :provider_resolver)
     {module_for(provider_key), credentials_for(provider_key, resolver)}
   end
 
-  def module_for(mod) when is_atom(mod) do
-    case Map.fetch(@providers, mod) do
+  def module_for(key) do
+    case Map.fetch(@providers, key) do
       {:ok, built_in} ->
         built_in
 
@@ -76,12 +84,13 @@ defmodule Bling.Provider do
         resolver = Application.get_env(:bling, :provider_resolver)
 
         if resolver && function_exported?(resolver, :module_for, 1) do
-          resolver.module_for(mod)
+          resolver.module_for(key)
         else
-          mod
+          raise ArgumentError, "Unknown billing provider: #{inspect(key)}"
         end
     end
-  end  
+  end
+
 
   defp credentials_for(key, nil), do: Application.get_env(:bling, key, []) |> Map.new()
   defp credentials_for(key, resolver), do: resolver.credentials(key)
