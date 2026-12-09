@@ -25,6 +25,7 @@ let clientSecret: string | null = null;
 let elements: any;
 let braintreeInstance: any;
 let squareCard: any;
+let adyenDropin: any;
 let setupError = '';
 let paymentStatus = PaymentStatus.GettingClientSecret;
 
@@ -83,10 +84,58 @@ function setupPaymentElement(el: HTMLDivElement) {
         setupError = err?.message || 'Square card form failed to initialize.';
       }
     })();
+  } else if (provider === 'adyen') {
+    const AdyenCheckout = (window as any).AdyenCheckout;
+    if (!AdyenCheckout || !clientSecret) {
+      setupError = 'Adyen SDK failed to load.';
+      return;
+    }
+
+    (async () => {
+      try {
+        const sessionConfig = JSON.parse(clientSecret!);
+        const checkout = await AdyenCheckout({
+          environment: sessionConfig.environment || 'test',
+          clientKey: sessionConfig.clientKey,
+          session: {
+            id: sessionConfig.id,
+            sessionData: sessionConfig.sessionData,
+          },
+          onSubmit: async (state: any) => {
+            paymentStatus = PaymentStatus.Submitting;
+            try {
+              const response = await storePaymentMethod(
+                JSON.stringify(state.data),
+                $props.plan_id
+              );
+              onSuccess(response);
+              paymentStatus = PaymentStatus.Success;
+            } catch (err: any) {
+              paymentStatus = PaymentStatus.Error;
+              setupError = err?.message || 'Adyen payment setup failed.';
+            }
+          },
+          onError: (err: any) => {
+            setupError = err?.message || 'Adyen drop-in error.';
+          },
+        });
+
+        adyenDropin = checkout.create('dropin').mount(`#${el.id}`);
+      } catch (err: any) {
+        setupError = err?.message || 'Adyen form failed to initialize.';
+      }
+    })();
   }
 }
 
 async function submitPaymentMethod() {
+  if (provider === 'adyen') {
+    if (adyenDropin && typeof adyenDropin.submit === 'function') {
+      adyenDropin.submit();
+    }
+    return;
+  }
+
   paymentStatus = PaymentStatus.Submitting;
   setupError = '';
 
@@ -161,14 +210,16 @@ async function submitPaymentMethod() {
       <p class="text-red-600 mt-2">{setupError}</p>
     {/if}
 
-    <div class="mt-4">
-      <Button
-        type="submit"
-        disabled={paymentStatus === PaymentStatus.Submitting}
-        class="w-full justify-center"
-      >
-        Save
-      </Button>
-    </div>
+    {#if provider !== 'adyen'}
+      <div class="mt-4">
+        <Button
+          type="submit"
+          disabled={paymentStatus === PaymentStatus.Submitting}
+          class="w-full justify-center"
+        >
+          Save
+        </Button>
+      </div>
+    {/if}
   </form>
 {/if}

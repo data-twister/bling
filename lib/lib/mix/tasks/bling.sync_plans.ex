@@ -21,7 +21,7 @@ defmodule Mix.Tasks.Bling.SyncPlans do
 
     result =
       case opts[:provider] do
-        p when p in ["stripe", "braintree", "square"] ->
+        p when p in ["stripe", "braintree", "square", "ayden"] ->
           {mod, creds} = Bling.Provider.for_provider(p)
           mod.sync_plans(creds)
 

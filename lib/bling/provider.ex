@@ -41,8 +41,10 @@ defmodule Bling.Provider do
   @providers %{
     stripe: Bling.Providers.Stripe,
     braintree: Bling.Providers.Braintree,
-    square: Bling.Providers.Square
+    square: Bling.Providers.Square,
+    adyen: Bling.Providers.Adyen
   }
+
 
   def active(context \\ nil) do
     resolver = Application.get_env(:bling, :provider_resolver)

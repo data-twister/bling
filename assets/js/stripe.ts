@@ -17,7 +17,7 @@ export function getProvider(): BillingProvider {
     .querySelector('meta[name="billing-provider"]')
     ?.getAttribute('content');
 
-  if (attr === 'braintree' || attr === 'square' || attr === 'stripe') {
+  if (attr === 'braintree' || attr === 'square' || attr === 'stripe' || attr === 'adyen') {
     return attr;
   }
 

@@ -7,7 +7,7 @@ defmodule Bling.WebhookPlug do
 
   @impl true
   def call(%Plug.Conn{path_info: ["webhooks", "billing", provider_str]} = conn, _opts)
-      when provider_str in ["stripe", "braintree", "square"] do
+      when provider_str in ["stripe", "braintree", "square", "adyen"] do
     provider = String.to_existing_atom(provider_str)
     {mod, creds} = Bling.Provider.for_provider(provider)
     raw_body = conn.assigns[:raw_body] || ""
