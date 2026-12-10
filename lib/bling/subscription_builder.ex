@@ -33,9 +33,26 @@ defmodule Bling.SubscriptionBuilder do
     t |> Map.from_struct() |> Map.reject(fn {_, v} -> is_nil(v) end)
   end
 
-  def create(t) do
-    Stripe.Subscription.create(t)
+  def create(t, opts \\ [])
+
+  def create(%__MODULE__{} = t, opts) do
+    t
+    |> maybe_default_payment_behavior()
+    |> build()
+    |> create(opts)
   end
+
+  def create(params, opts) when is_map(params) do
+    Stripe.Subscription.create(params, opts)
+  end
+
+  defp maybe_default_payment_behavior(%__MODULE__{default_payment_method: pm, payment_behavior: "default_incomplete"} = t)
+       when is_binary(pm) and pm != "" do
+    %{t | payment_behavior: "allow_incomplete"}
+  end
+
+  defp maybe_default_payment_behavior(t), do: t
+
 
   def customer(t, customer), do: %{t | customer: customer}
 

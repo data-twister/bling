@@ -471,7 +471,7 @@ defmodule Bling.Customers do
     else
       subscription =
         customer
-        |> Ecto.build_assoc(:subscriptions)
+        |> Ecto.build_assoc(:subscriptions, %{provider: "stripe"})
         |> Subscriptions.subscription_struct_from_stripe_subscription(stripe_subscription)
         |> repo.insert!()
 
@@ -486,6 +486,8 @@ defmodule Bling.Customers do
       subscription
     end
   end
+
+  def update_default_payment_method_from_stripe(nil), do: nil
 
   defp build_opts(opts, defaults \\ %{}) do
     opts = opts |> Enum.into(%{})

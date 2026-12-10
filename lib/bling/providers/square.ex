@@ -87,11 +87,77 @@ defmodule Bling.Providers.Square do
            json: body,
            headers: headers(creds)
          ) do
-      {:ok, %{status: 200, body: res}} -> {:ok, res}
+      {:ok, %{status: 200, body: res}} ->
+        repo = Bling.repo()
+
+        if db_sub = repo.get_by(Bling.subscription(), stripe_id: sub_id) do
+          db_sub =
+            db_sub
+            |> change(%{stripe_status: "active", ends_at: nil})
+            |> repo.update!()
+            |> repo.preload(:subscription_items)
+
+          Enum.each(db_sub.subscription_items, fn item ->
+            item
+            |> change(%{
+              stripe_product_id: new_plan.stripe_product_id,
+              stripe_price_id: new_plan.stripe_price_id
+            })
+            |> repo.update!()
+          end)
+        end
+
+        {:ok, res}
+
+      {:ok, %{body: err}} ->
+        {:error, err}
+
+      {:error, err} ->
+        {:error, err}
+    end
+  end
+
+  @impl true
+  def cancel_subscription(sub, _opts, creds) do
+    case Req.post("#{api_url(creds)}/subscriptions/#{sub.stripe_id}/cancel",
+           json: %{},
+           headers: headers(creds)
+         ) do
+      {:ok, %{status: 200, body: %{"subscription" => sq_sub}}} ->
+        ends_at =
+          case sq_sub["canceled_date"] do
+            date_str when is_binary(date_str) ->
+              Date.from_iso8601!(date_str) |> DateTime.new!(~T[23:59:59], "Etc/UTC")
+
+            _ ->
+              DateTime.utc_now() |> DateTime.truncate(:second)
+          end
+
+        {:ok, %{ends_at: ends_at}}
+
+      {:ok, %{body: err}} ->
+        {:error, err}
+
+      {:error, err} ->
+        {:error, err}
+    end
+  end
+
+  @impl true
+  def cancel_subscription_now(sub, opts, creds), do: cancel_subscription(sub, opts, creds)
+
+  @impl true
+  def resume_subscription(sub, _opts, creds) do
+    case Req.post("#{api_url(creds)}/subscriptions/#{sub.stripe_id}/resume",
+           json: %{},
+           headers: headers(creds)
+         ) do
+      {:ok, %{status: 200}} -> {:ok, %{stripe_status: "active"}}
       {:ok, %{body: err}} -> {:error, err}
       {:error, err} -> {:error, err}
     end
   end
+
 
   @impl true
   def record_meter_event(customer, event_name, quantity, opts, _creds) do

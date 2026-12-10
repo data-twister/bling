@@ -73,7 +73,7 @@ defmodule Bling.Providers.Braintree do
         repo = Bling.repo()
 
         if db_sub = repo.get_by(Bling.subscription(), stripe_id: sub_id) do
-          db_sub |> change(%{stripe_status: "active"}) |> repo.update!()
+          db_sub |> change(%{stripe_status: "active", ends_at: nil}) |> repo.update!()
         end
 
         {:ok, bt_sub}
@@ -81,6 +81,36 @@ defmodule Bling.Providers.Braintree do
       {:error, err} ->
         {:error, err}
     end
+  end
+
+
+  @impl true
+  def cancel_subscription(sub, _opts, creds) do
+    configure(creds)
+
+    with {:ok, bt_sub} <- Braintree.Subscription.find(sub.stripe_id) do
+      ends_at =
+        case bt_sub.billing_period_end_date do
+          %Date{} = d -> DateTime.new!(d, ~T[23:59:59], "Etc/UTC")
+          _ -> DateTime.utc_now() |> DateTime.truncate(:second)
+        end
+
+      {:ok, %{ends_at: ends_at}}
+    end
+  end
+
+  @impl true
+  def cancel_subscription_now(sub, _opts, creds) do
+    configure(creds)
+
+    with {:ok, _} <- Braintree.Subscription.cancel(sub.stripe_id) do
+      {:ok, %{stripe_status: "canceled"}}
+    end
+  end
+
+  @impl true
+  def resume_subscription(_sub, _opts, _creds) do
+    {:ok, %{stripe_status: "active"}}
   end
 
   @impl true

@@ -14,6 +14,12 @@ defmodule Bling.Provider do
               tier :: map(),
               creds :: map()
             ) :: {:ok, term()} | {:error, term()}
+  @callback cancel_subscription(sub :: struct(), opts :: keyword(), creds :: map()) ::
+              {:ok, map()} | {:error, term()}
+  @callback cancel_subscription_now(sub :: struct(), opts :: keyword(), creds :: map()) ::
+              {:ok, map()} | {:error, term()}
+  @callback resume_subscription(sub :: struct(), opts :: keyword(), creds :: map()) ::
+              {:ok, map()} | {:error, term()}
   @callback record_meter_event(
               customer :: struct(),
               event_name :: String.t(),
@@ -38,13 +44,16 @@ defmodule Bling.Provider do
   @callback handle_webhook(conn :: Plug.Conn.t(), raw_body :: String.t(), creds :: map()) ::
               {:ok, map()} | {:error, term()}
 
+  @optional_callbacks cancel_subscription: 3,
+                      cancel_subscription_now: 3,
+                      resume_subscription: 3
+
   @providers %{
     stripe: Bling.Providers.Stripe,
     braintree: Bling.Providers.Braintree,
     square: Bling.Providers.Square,
     adyen: Bling.Providers.Adyen
   }
-
 
   def active(context \\ nil) do
     resolver = Application.get_env(:bling, :provider_resolver)
@@ -90,7 +99,6 @@ defmodule Bling.Provider do
         end
     end
   end
-
 
   defp credentials_for(key, nil), do: Application.get_env(:bling, key, []) |> Map.new()
   defp credentials_for(key, resolver), do: resolver.credentials(key)

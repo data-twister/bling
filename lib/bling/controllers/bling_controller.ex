@@ -34,7 +34,12 @@ defmodule Bling.Controllers.BlingController do
 
   def store_payment_method(conn, params) do
     {mod, creds} = Bling.Provider.active(conn.assigns.customer)
-    token = params["payment_method_id"] || params["nonce"]
+    token =
+      params["payment_method_id"] ||
+        params["nonce"] ||
+        params["payment_token"] ||
+        params["source_id"]
+
 
     case mod.store_payment_method(conn.assigns.customer, token, params, creds) do
       {:ok, customer} ->

@@ -46,7 +46,7 @@ defmodule Bling.StripeWebhookHandler do
     unless repo.get_by(sub_schema, stripe_id: event.id) do
       customer = Bling.customer_from_stripe_id(event.customer)
       subscription = customer
-        |> Ecto.build_assoc(:subscriptions)
+        |> Ecto.build_assoc(:subscriptions, %{provider: "stripe"})
         |> Subscriptions.subscription_struct_from_stripe_subscription(event)
         |> repo.insert!()
       Subscriptions.subscription_item_structs_from_stripe_items(event.items.data, subscription)

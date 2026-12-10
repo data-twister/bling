@@ -1,17 +1,17 @@
 defmodule <%= @module_name %>.Subscriptions.Subscription do
   use Ecto.Schema
 
-  schema "subscriptions" do
-    field :name, :string
-    field :ends_at, :utc_datetime
-    field :trial_ends_at, :utc_datetime
-    field :stripe_id, :string
-    field :stripe_status, :string
-    field :customer_id, :integer
-    field :customer_type, :string
-    field :provider, :string, default: "stripe"
-    has_many :subscription_items, <%= @module_name %>.Subscriptions.SubscriptionItem
+   schema "subscriptions" do
+     field :name, :string
+     field :ends_at, :utc_datetime
+     field :trial_ends_at, :utc_datetime
+     field :stripe_id, :string
+     field :stripe_status, :string
+     field :customer_id, :integer
+     field :customer_type, :string
+     field :provider, :string, default: "stripe"
+     has_many :subscription_items, <%= @module_name %>.Subscriptions.SubscriptionItem
 
-    timestamps(type: :utc_datetime)
-  end
+     timestamps(type: :utc_datetime)
+   end
 end

@@ -30,13 +30,16 @@ defmodule Bling.Subscriptions do
   @doc """
   Returns whether the provided subscription is active, which is if it has not ended, and it has a valid status.
   """
+
   def active?(subscription) do
     !ended?(subscription) &&
       !Enum.member?(
-        ["incomplete", "incomplete_expired", "past_due", "unpaid"],
+        ["canceled", "incomplete", "incomplete_expired", "past_due", "unpaid"],
         subscription.stripe_status
       )
   end
+
+
 
   @doc """
   Returns whether the provided subscription is on a trial that hasn't expired.
@@ -224,7 +227,7 @@ defmodule Bling.Subscriptions do
 
     reload_with_items(subscription)
   end
- 
+
 
   @doc false
   def mark_as_cancelled(subscription) do
@@ -251,27 +254,22 @@ defmodule Bling.Subscriptions do
       subscription = cancel(subscription, stripe: %{ prorate: false })
   """
   def cancel(subscription, opts \\ []) do
-    stripe_params = stripe_params(opts)
-    params = Map.merge(stripe_params, %{cancel_at_period_end: true})
-
-    {:ok, stripe_subscription} = Stripe.Subscription.update(subscription.stripe_id, params)
-
+    {mod, creds} = Bling.Provider.for_provider(subscription.provider || "stripe")
     repo = Bling.repo()
 
-    ends_at =
-      if trial?(subscription) do
-        subscription.trial_ends_at
-      else
-        subscription_period_end(stripe_subscription)
-      end
+    with {:ok, attrs} <- mod.cancel_subscription(subscription, opts, creds) do
+      ends_at =
+        if trial?(subscription) do
+          subscription.trial_ends_at
+        else
+          Map.get(attrs, :ends_at)
+        end
 
-    subscription
-    |> change(%{
-      stripe_status: stripe_subscription.status,
-      ends_at: ends_at
-    })
-    |> repo.update!()
-    |> reload_with_items()
+      subscription
+      |> change(Map.merge(attrs, %{ends_at: ends_at}))
+      |> repo.update!()
+      |> reload_with_items()
+    end
   end
 
   @doc """
@@ -285,9 +283,10 @@ defmodule Bling.Subscriptions do
   """
   def cancel_at(subscription, datetime, opts \\ []) do
     stripe_params = stripe_params(opts)
+    req_opts = provider_stripe_opts(subscription)
     params = Map.merge(stripe_params, %{cancel_at: datetime |> DateTime.to_unix()})
 
-    {:ok, stripe_subscription} = Stripe.Subscription.update(subscription.stripe_id, params)
+    {:ok, stripe_subscription} = Stripe.Subscription.update(subscription.stripe_id, params, req_opts)
 
     repo = Bling.repo()
 
@@ -310,11 +309,23 @@ defmodule Bling.Subscriptions do
       # can pass any valid Stripe.Subscription.cancel/2 params
       subscription = cancel_now(subscription, stripe: %{ invoice_now: true })
   """
-  def cancel_now(subscription, opts \\ []) do
-    {:ok, _stripe_subscription} =
-      Stripe.Subscription.cancel(subscription.stripe_id, stripe_params(opts))
+  def cancel_at(subscription, datetime, opts \\ []) do
+    stripe_params = stripe_params(opts)
+    req_opts = provider_stripe_opts(subscription)
+    params = Map.merge(stripe_params, %{cancel_at: datetime |> DateTime.to_unix()})
 
-    mark_as_cancelled(subscription)
+    {:ok, stripe_subscription} = Stripe.Subscription.update(subscription.stripe_id, params, req_opts)
+
+    repo = Bling.repo()
+
+    subscription
+    |> change(%{
+      stripe_status: stripe_subscription.status,
+      ends_at:
+        stripe_subscription.cancel_at |> DateTime.from_unix!() |> DateTime.truncate(:second)
+    })
+    |> repo.update!()
+    |> reload_with_items()
   end
 
   @doc """
@@ -331,6 +342,7 @@ defmodule Bling.Subscriptions do
     cancel_now(subscription, opts)
   end
 
+
   @doc """
   Deletes the subscription from the database as well as cancels it in stripe.
 
@@ -341,16 +353,15 @@ defmodule Bling.Subscriptions do
       subscription = delete(subscription, stripe: %{ invoice_now: true })
   """
   def delete(subscription, opts \\ []) do
+    {mod, creds} = Bling.Provider.for_provider(subscription.provider || "stripe")
     repo = Bling.repo()
-    stripe_params = stripe_params(opts)
-    stripe_id = subscription.stripe_id
 
     items = subscription_items(subscription)
-    items |> Enum.each(fn item -> repo.delete!(item.stripe_id) end)
+    Enum.each(items, fn item -> repo.delete!(item) end)
 
     repo.delete!(subscription)
 
-    Stripe.Subscription.cancel(stripe_id, stripe_params)
+    mod.cancel_subscription_now(subscription, opts, creds)
   end
 
   @doc """
@@ -363,26 +374,15 @@ defmodule Bling.Subscriptions do
       subscription = resume(subscription, stripe: %{ prorate: false })
   """
   def resume(subscription, opts \\ []) do
-    stripe_params = stripe_params(opts)
-
-    params =
-      Map.merge(stripe_params, %{
-        cancel_at_period_end: false,
-        trial_end:
-          if(trial?(subscription), do: DateTime.to_unix(subscription.trial_ends_at), else: :now)
-      })
-
-    {:ok, stripe_subscription} = Stripe.Subscription.update(subscription.stripe_id, params)
-
+    {mod, creds} = Bling.Provider.for_provider(subscription.provider || "stripe")
     repo = Bling.repo()
 
-    subscription
-    |> change(%{
-      stripe_status: stripe_subscription.status,
-      ends_at: nil
-    })
-    |> repo.update!()
-    |> reload_with_items()
+    with {:ok, attrs} <- mod.resume_subscription(subscription, opts, creds) do
+      subscription
+      |> change(Map.merge(attrs, %{ends_at: nil}))
+      |> repo.update!()
+      |> reload_with_items()
+    end
   end
 
   @doc """
@@ -642,6 +642,19 @@ defmodule Bling.Subscriptions do
     end)
   end
 
+  @doc """
+  Returns the active (or valid) subscription for a customer, or nil if none exists.
+  """
+  def active_subscription(customer) do
+    repo = Bling.repo()
+
+    customer
+    |> repo.preload(:subscriptions)
+    |> Map.get(:subscriptions, [])
+    |> Enum.find(&valid?/1)
+  end
+
+
   defp build_opts(opts, defaults \\ %{}) do
     opts = opts |> Enum.into(%{})
 
@@ -663,4 +676,14 @@ defmodule Bling.Subscriptions do
     price_id when is_binary(price_id) -> %{price: price_id}
   end)
 end
+
+  defp provider_stripe_opts(subscription) do
+    {_mod, creds} = Bling.Provider.for_provider(subscription.provider || "stripe")
+
+    case creds[:api_key] || creds["api_key"] do
+      key when is_binary(key) and key != "" -> [api_key: key]
+      _ -> []
+    end
+  end
+
 end

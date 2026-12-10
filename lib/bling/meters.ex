@@ -51,7 +51,7 @@ defmodule Bling.Meters do
         Keyword.get(opts, :provider)
 
       Map.get(customer, :id) ->
-        case Bling.Customers.subscription(customer) do
+        case Bling.Subscriptions.active_subscription(customer) do
           %{provider: p} when is_binary(p) and p != "" -> p
           _ -> Bling.Provider.active_key(customer)
         end

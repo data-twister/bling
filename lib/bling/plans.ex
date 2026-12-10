@@ -50,7 +50,7 @@ defmodule Bling.Plans do
   end
 
   def upsert_from_stripe(%Stripe.Price{} = price) do
-    Bling.Providers.Stripe.upsert_stripe_price(price, [])
+    Bling.Provider.for_provider(:stripe)
   end
 
 end

@@ -236,17 +236,25 @@ defmodule Bling.Providers.Stripe do
   end
 
   @impl true
-  def store_payment_method(customer, payment_method_id, creds) do
-    opts = stripe_opts(creds)
+  def store_payment_method(customer, payment_method_id, opts, creds) do
+    api_opts = stripe_opts(creds)
     repo = Bling.repo()
+
+    customer =
+      if is_binary(customer.stripe_id) and customer.stripe_id != "" do
+        customer
+      else
+        {:ok, stripe_id} = create_customer(customer, creds)
+        customer |> change(%{stripe_id: stripe_id}) |> repo.update!()
+      end
 
     with {:ok, _} <-
            Stripe.Customer.update(
              customer.stripe_id,
              %{invoice_settings: %{default_payment_method: payment_method_id}},
-             opts
+             api_opts
            ),
-         {:ok, pm} <- Stripe.PaymentMethod.retrieve(payment_method_id, %{}, opts) do
+         {:ok, pm} <- Stripe.PaymentMethod.retrieve(payment_method_id, %{}, api_opts) do
       normalized = Bling.PaymentMethod.from_source(pm)
 
       updated =
@@ -258,9 +266,45 @@ defmodule Bling.Providers.Stripe do
         })
         |> repo.update!()
 
+      plan_id = opts["plan"]
+
+      if is_binary(plan_id) and plan_id != "" and is_nil(Bling.active_subscription(updated)) do
+        create_stripe_subscription(updated, payment_method_id, plan_id, api_opts)
+      end
+
       {:ok, updated}
     end
   end
+
+  defp create_stripe_subscription(customer, payment_method_id, plan_id, api_opts) do
+    repo = Bling.repo()
+
+    params = %{
+      customer: customer.stripe_id,
+      items: [%{price: plan_id, quantity: 1}],
+      default_payment_method: payment_method_id
+    }
+
+    with {:ok, %Stripe.Subscription{} = stripe_sub} <-
+           Stripe.Subscription.create(params, api_opts) do
+      db_sub =
+        customer
+        |> Ecto.build_assoc(:subscriptions, %{provider: "stripe"})
+        |> Bling.Subscriptions.subscription_struct_from_stripe_subscription(stripe_sub)
+        |> repo.insert!(on_conflict: :nothing, conflict_target: [:stripe_id])
+
+      if db_sub.id do
+        Bling.Subscriptions.subscription_item_structs_from_stripe_items(
+          stripe_sub.items.data,
+          db_sub
+        )
+        |> Enum.each(&repo.insert!(&1, on_conflict: :nothing, conflict_target: [:stripe_id]))
+      end
+
+      {:ok, db_sub}
+    end
+  end
+
 
   @impl true
   def bill_usage_summary(_sub, _summary, _creds), do: :ok
@@ -278,4 +322,56 @@ defmodule Bling.Providers.Stripe do
       {:ok, event}
     end
   end
+
+  @impl true
+  def cancel_subscription(sub, opts, creds) do
+    params = Map.merge(Keyword.get(opts, :stripe, %{}) |> Map.new(), %{cancel_at_period_end: true})
+
+    with {:ok, stripe_sub} <- Stripe.Subscription.update(sub.stripe_id, params, stripe_opts(creds)) do
+      period_end =
+        Map.get(stripe_sub, :current_period_end) ||
+          stripe_sub
+          |> Map.get(:items, %{})
+          |> Map.get(:data, [])
+          |> Enum.map(&Map.get(&1, :current_period_end))
+          |> Enum.filter(&is_integer/1)
+          |> Enum.min(fn -> nil end)
+
+      ends_at =
+        if period_end,
+           do: period_end |> DateTime.from_unix!() |> DateTime.truncate(:second),
+           else: nil
+
+
+      {:ok, %{stripe_status: stripe_sub.status, ends_at: ends_at}}
+    end
+  end
+
+  @impl true
+  def cancel_subscription_now(sub, opts, creds) do
+    params = Keyword.get(opts, :stripe, %{}) |> Map.new()
+
+    with {:ok, stripe_sub} <- Stripe.Subscription.cancel(sub.stripe_id, params, stripe_opts(creds)) do
+      {:ok, %{stripe_status: stripe_sub.status}}
+    end
+  end
+
+  @impl true
+  def resume_subscription(sub, opts, creds) do
+    trial_end =
+      if Bling.Subscriptions.trial?(sub),
+         do: DateTime.to_unix(sub.trial_ends_at),
+         else: :now
+
+    params =
+      Map.merge(Keyword.get(opts, :stripe, %{}) |> Map.new(), %{
+        cancel_at_period_end: false,
+        trial_end: trial_end
+      })
+
+    with {:ok, stripe_sub} <- Stripe.Subscription.update(sub.stripe_id, params, stripe_opts(creds)) do
+      {:ok, %{stripe_status: stripe_sub.status}}
+    end
+  end
+
 end

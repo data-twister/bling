@@ -2,6 +2,7 @@ defmodule BlingTest.MultiProviderTest do
   use BlingTest.RepoCase
 
   alias Bling.{Meters, Plans, Provider, UsageRecord}
+  alias Bling.Subscriptions
 
   setup do
     Application.put_env(:bling, :provider, :braintree)
@@ -80,4 +81,39 @@ defmodule BlingTest.MultiProviderTest do
     UsageRecord.mark_invoiced!(user.id, :braintree)
     assert UsageRecord.unbilled_summary(user.id, :braintree) == []
   end
+
+  test "resolves active subscription and lifecycle across non-stripe providers" do
+    user = create_user()
+
+    sub =
+      create_subscription(user, %{
+        provider: "adyen",
+        stripe_id: "adyen_sub_test_1",
+        stripe_status: "active"
+      })
+
+    assert Bling.active_subscription(user).id == sub.id
+    assert Subscriptions.active?(sub) == true
+    assert Subscriptions.valid?(sub) == true
+
+    # record_event routes to the subscription's provider (:adyen) even if global config is :braintree
+    assert {:ok, _} = Bling.record_event(user, "api_call", 5, identifier: "adyen_evt_1")
+    summary = Map.new(UsageRecord.unbilled_summary(user.id, :adyen))
+    assert Decimal.equal?(summary["api_call"], Decimal.new(5))
+
+    # Cancel (grace period) -> Resume -> Cancel Now
+    sub = Subscriptions.cancel(sub)
+    assert Subscriptions.canceled?(sub) == true
+
+    sub = Subscriptions.resume(sub)
+    assert Subscriptions.recurring?(sub) == true
+    assert sub.ends_at == nil
+
+    sub = Subscriptions.cancel_now(sub)
+    assert sub.stripe_status == "canceled"
+    assert Subscriptions.active?(sub) == false
+    assert Subscriptions.valid?(sub) == false
+    assert Bling.active_subscription(user) == nil
+  end
+
 end

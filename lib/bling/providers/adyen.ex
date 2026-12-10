@@ -7,7 +7,7 @@ defmodule Bling.Providers.Adyen do
   defp api_url(creds) do
     if to_string(creds[:environment] || creds["environment"]) == "production" do
       prefix = creds[:live_url_prefix] || creds["live_url_prefix"] || ""
-      "https://#{prefix}https://adyenpayments.com"
+      "https://#{prefix}adyenpayments.com"
     else
       @test_url
     end
@@ -52,7 +52,11 @@ defmodule Bling.Providers.Adyen do
     repo = Bling.repo()
 
     if db_sub = repo.get_by(Bling.subscription(), stripe_id: sub_id) do
-      db_sub = repo.preload(db_sub, :subscription_items)
+      db_sub =
+        db_sub
+        |> change(%{stripe_status: "active", ends_at: nil})
+        |> repo.update!()
+        |> repo.preload(:subscription_items)
 
       Enum.each(db_sub.subscription_items, fn item ->
         item
@@ -67,6 +71,22 @@ defmodule Bling.Providers.Adyen do
     else
       {:error, :subscription_not_found}
     end
+  end
+
+  @impl true
+  def cancel_subscription(sub, _opts, _creds) do
+    ends_at = sub.ends_at || (DateTime.utc_now() |> DateTime.truncate(:second))
+    {:ok, %{ends_at: ends_at}}
+  end
+
+  @impl true
+  def cancel_subscription_now(_sub, _opts, _creds) do
+    {:ok, %{stripe_status: "canceled"}}
+  end
+
+  @impl true
+  def resume_subscription(_sub, _opts, _creds) do
+    {:ok, %{stripe_status: "active"}}
   end
 
   @impl true
