@@ -3,6 +3,7 @@ defmodule BlingTest.Subscription do
 
   schema "subscriptions" do
     field(:name, :string)
+    field(:provider, :string, default: "stripe")
     field(:ends_at, :utc_datetime)
     field(:trial_ends_at, :utc_datetime)
     field(:stripe_id, :string)
