@@ -1,3 +1,5 @@
+export type BillingProvider = 'stripe' | 'braintree' | 'square';
+
 type PaymentIntentStatus =
   | 'requires_confirmation'
   | 'requires_payment_method'
@@ -28,6 +30,8 @@ export interface SetupIntent {
 }
 
 export interface Props {
+  provider?: BillingProvider;
+  plan_id?: string | null;
   base_url: string;
   finalize_url: string;
   return_to: string;
