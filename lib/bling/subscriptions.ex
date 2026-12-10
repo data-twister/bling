@@ -596,12 +596,12 @@ defmodule Bling.Subscriptions do
 
   defp subscription_period_end_timestamp(subscription) do
     Map.get(subscription, :current_period_end) ||
-      (subscription
-       |> Map.get(:items, %{})
-       |> Map.get(:data, [])
-       |> Enum.map(&Map.get(&1, :current_period_end))
-       |> Enum.filter(&is_integer/1)
-       |> Enum.min(fn -> nil end))
+      subscription
+      |> Map.get(:items, %{})
+      |> Map.get(:data, [])
+      |> Enum.map(&Map.get(&1, :current_period_end))
+      |> Enum.filter(&is_integer/1)
+      |> Enum.min(fn -> nil end)
   end
 
   defp timestamp_to_datetime(nil), do: nil

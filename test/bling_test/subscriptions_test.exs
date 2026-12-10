@@ -252,7 +252,7 @@ defmodule BlingTest.SubscriptionsTest do
       |> Ecto.Changeset.apply_changes()
 
     assert subscription.ends_at ==
-             (earliest_period_end |> DateTime.from_unix!() |> DateTime.truncate(:second))
+             earliest_period_end |> DateTime.from_unix!() |> DateTime.truncate(:second)
   end
 
   # test incomplete subscriptions
