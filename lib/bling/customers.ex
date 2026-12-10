@@ -399,7 +399,7 @@ defmodule Bling.Customers do
     name = plan_from_opts(opts)
     stripe_params = stripe_params(opts)
 
-     line_items =
+    line_items =
       opts
       |> Keyword.get(:prices, [])
       |> format_subscription_items()
@@ -509,13 +509,11 @@ defmodule Bling.Customers do
     end
   end
 
-
-defp format_subscription_items(prices) do
-  Enum.map(prices, fn
-    {price_id, nil} -> %{price: price_id}
-    {price_id, qty} -> %{price: price_id, quantity: qty}
-    price_id when is_binary(price_id) -> %{price: price_id}
-  end)
-end
-
+  defp format_subscription_items(prices) do
+    Enum.map(prices, fn
+      {price_id, nil} -> %{price: price_id}
+      {price_id, qty} -> %{price: price_id, quantity: qty}
+      price_id when is_binary(price_id) -> %{price: price_id}
+    end)
+  end
 end

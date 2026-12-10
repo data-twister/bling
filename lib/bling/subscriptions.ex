@@ -39,8 +39,6 @@ defmodule Bling.Subscriptions do
       )
   end
 
-
-
   @doc """
   Returns whether the provided subscription is on a trial that hasn't expired.
   """
@@ -228,7 +226,6 @@ defmodule Bling.Subscriptions do
     reload_with_items(subscription)
   end
 
-
   @doc false
   def mark_as_cancelled(subscription) do
     repo = Bling.repo()
@@ -286,7 +283,8 @@ defmodule Bling.Subscriptions do
     req_opts = provider_stripe_opts(subscription)
     params = Map.merge(stripe_params, %{cancel_at: datetime |> DateTime.to_unix()})
 
-    {:ok, stripe_subscription} = Stripe.Subscription.update(subscription.stripe_id, params, req_opts)
+    {:ok, stripe_subscription} =
+      Stripe.Subscription.update(subscription.stripe_id, params, req_opts)
 
     repo = Bling.repo()
 
@@ -309,23 +307,12 @@ defmodule Bling.Subscriptions do
       # can pass any valid Stripe.Subscription.cancel/2 params
       subscription = cancel_now(subscription, stripe: %{ invoice_now: true })
   """
-  def cancel_at(subscription, datetime, opts \\ []) do
-    stripe_params = stripe_params(opts)
-    req_opts = provider_stripe_opts(subscription)
-    params = Map.merge(stripe_params, %{cancel_at: datetime |> DateTime.to_unix()})
+  def cancel_now(subscription, opts \\ []) do
+    {mod, creds} = Bling.Provider.for_provider(subscription.provider || "stripe")
 
-    {:ok, stripe_subscription} = Stripe.Subscription.update(subscription.stripe_id, params, req_opts)
-
-    repo = Bling.repo()
-
-    subscription
-    |> change(%{
-      stripe_status: stripe_subscription.status,
-      ends_at:
-        stripe_subscription.cancel_at |> DateTime.from_unix!() |> DateTime.truncate(:second)
-    })
-    |> repo.update!()
-    |> reload_with_items()
+    with {:ok, _} <- mod.cancel_subscription_now(subscription, opts, creds) do
+      mark_as_cancelled(subscription)
+    end
   end
 
   @doc """
@@ -341,7 +328,6 @@ defmodule Bling.Subscriptions do
 
     cancel_now(subscription, opts)
   end
-
 
   @doc """
   Deletes the subscription from the database as well as cancels it in stripe.
@@ -427,7 +413,8 @@ defmodule Bling.Subscriptions do
         raise "You must specify a price_id when incrementing a subscription with multiple prices"
 
       is_nil(item.quantity) ->
-        raise ArgumentError, "Cannot increment a metered subscription item. Use Bling.Meters.record_event/4 instead."
+        raise ArgumentError,
+              "Cannot increment a metered subscription item. Use Bling.Meters.record_event/4 instead."
 
       true ->
         new_opts =
@@ -436,7 +423,6 @@ defmodule Bling.Subscriptions do
         set_quantity(subscription, new_opts)
     end
   end
-
 
   @doc """
    Decrements the quantity of a subscription item. Defaults to decrementing the first item. Defaults to decrementing by one. Raises if trying to go below 0.
@@ -452,7 +438,7 @@ defmodule Bling.Subscriptions do
         # can pass any valid Stripe.SubscriptionItem.update/2 params
         subscription = decrement(subscription, stripe: %{ prorate: false })
   """
-   def decrement(subscription, opts \\ []) do
+  def decrement(subscription, opts \\ []) do
     quantity = Keyword.get(opts, :quantity, 1)
     price_id = Keyword.get(opts, :price_id, nil)
 
@@ -470,7 +456,8 @@ defmodule Bling.Subscriptions do
         raise "You must specify a price_id when decrementing a subscription with multiple prices"
 
       is_nil(item.quantity) ->
-        raise ArgumentError, "Cannot decrement a metered subscription item. Use Bling.Meters.record_event/4 instead."
+        raise ArgumentError,
+              "Cannot decrement a metered subscription item. Use Bling.Meters.record_event/4 instead."
 
       item.quantity - quantity <= 0 ->
         raise "You cannot decrement a subscription quantity to less than 0"
@@ -482,7 +469,6 @@ defmodule Bling.Subscriptions do
         set_quantity(subscription, new_opts)
     end
   end
-
 
   @doc """
   Sets the quantity of a subscription item. Defaults to setting the first item. Defaults to setting to one.
@@ -498,7 +484,7 @@ defmodule Bling.Subscriptions do
       # can pass any valid Stripe.SubscriptionItem.update/2 params
       subscription = set_quantity(subscription, stripe: %{ prorate: false })
   """
-   def set_quantity(subscription, opts \\ []) do
+  def set_quantity(subscription, opts \\ []) do
     quantity = Keyword.get(opts, :quantity, 1)
     price_id = Keyword.get(opts, :price_id, nil)
     stripe_params = stripe_params(opts)
@@ -538,7 +524,6 @@ defmodule Bling.Subscriptions do
         reload_with_items(subscription)
     end
   end
-
 
   @doc """
   Turns a stripe subscription object into a database subscription without committing it. Meant for internal use.
@@ -654,7 +639,6 @@ defmodule Bling.Subscriptions do
     |> Enum.find(&valid?/1)
   end
 
-
   defp build_opts(opts, defaults \\ %{}) do
     opts = opts |> Enum.into(%{})
 
@@ -670,12 +654,12 @@ defmodule Bling.Subscriptions do
   end
 
   defp format_subscription_items(prices) do
-  Enum.map(prices, fn
-    {price_id, nil} -> %{price: price_id}
-    {price_id, qty} -> %{price: price_id, quantity: qty}
-    price_id when is_binary(price_id) -> %{price: price_id}
-  end)
-end
+    Enum.map(prices, fn
+      {price_id, nil} -> %{price: price_id}
+      {price_id, qty} -> %{price: price_id, quantity: qty}
+      price_id when is_binary(price_id) -> %{price: price_id}
+    end)
+  end
 
   defp provider_stripe_opts(subscription) do
     {_mod, creds} = Bling.Provider.for_provider(subscription.provider || "stripe")
@@ -685,5 +669,4 @@ end
       _ -> []
     end
   end
-
 end

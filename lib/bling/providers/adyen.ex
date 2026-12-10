@@ -75,7 +75,7 @@ defmodule Bling.Providers.Adyen do
 
   @impl true
   def cancel_subscription(sub, _opts, _creds) do
-    ends_at = sub.ends_at || (DateTime.utc_now() |> DateTime.truncate(:second))
+    ends_at = sub.ends_at || DateTime.utc_now() |> DateTime.truncate(:second)
     {:ok, %{ends_at: ends_at}}
   end
 
@@ -109,7 +109,8 @@ defmodule Bling.Providers.Adyen do
       merchantAccount: merchant_account(creds),
       amount: %{value: 0, currency: "USD"},
       reference: "setup_#{shopper_ref}_#{System.os_time(:second)}",
-      returnUrl: creds[:return_url] || creds["return_url"] || "https://localhost:4000/settings/billing",
+      returnUrl:
+        creds[:return_url] || creds["return_url"] || "https://localhost:4000/settings/billing",
       shopperReference: shopper_ref,
       recurringProcessingModel: "Subscription",
       storePaymentMethodMode: "enabled",
@@ -120,8 +121,17 @@ defmodule Bling.Providers.Adyen do
       {:ok, %{status: status, body: %{"id" => id, "sessionData" => data}}}
       when status in [200, 201] ->
         client_key = creds[:client_key] || creds["client_key"] || creds[:public_key] || ""
-        env = if to_string(creds[:environment] || creds["environment"]) == "production", do: "live", else: "test"
-        {:ok, %{client_secret: Jason.encode!(%{id: id, sessionData: data, clientKey: client_key, environment: env})}}
+
+        env =
+          if to_string(creds[:environment] || creds["environment"]) == "production",
+            do: "live",
+            else: "test"
+
+        {:ok,
+         %{
+           client_secret:
+             Jason.encode!(%{id: id, sessionData: data, clientKey: client_key, environment: env})
+         }}
 
       {:ok, %{body: err}} ->
         {:error, err}
@@ -221,7 +231,14 @@ defmodule Bling.Providers.Adyen do
     currency = String.upcase((plan && plan.currency) || "USD")
 
     if amount > 0 && recurring_id do
-      charge_recurring(customer.stripe_id, recurring_id, amount, currency, "sub_init_#{plan_id}", creds)
+      charge_recurring(
+        customer.stripe_id,
+        recurring_id,
+        amount,
+        currency,
+        "sub_init_#{plan_id}",
+        creds
+      )
     end
 
     sub_id = "adyen_sub_#{Ecto.UUID.generate()}"
@@ -261,7 +278,10 @@ defmodule Bling.Providers.Adyen do
 
   @impl true
   def bill_usage_summary(sub, summary, creds) do
-    customer = Bling.customer_from_stripe_id(sub.customer_id) || %{stripe_id: to_string(sub.customer_id), payment_id: nil}
+    customer =
+      Bling.customer_from_stripe_id(sub.customer_id) ||
+        %{stripe_id: to_string(sub.customer_id), payment_id: nil}
+
     rates = creds[:overage_rates] || creds["overage_rates"] || %{}
 
     total_cents =
@@ -279,7 +299,8 @@ defmodule Bling.Providers.Adyen do
              "overage_#{sub.id}_#{System.os_time(:second)}",
              creds
            ) do
-        {:ok, %{status: 200, body: %{"resultCode" => code}}} when code in ["Authorised", "Received"] ->
+        {:ok, %{status: 200, body: %{"resultCode" => code}}}
+        when code in ["Authorised", "Received"] ->
           :ok
 
         {:ok, %{body: err}} ->

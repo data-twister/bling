@@ -158,7 +158,6 @@ defmodule Bling.Providers.Square do
     end
   end
 
-
   @impl true
   def record_meter_event(customer, event_name, quantity, opts, _creds) do
     Bling.UsageRecord.record(customer, :square, event_name, quantity, opts)
@@ -273,7 +272,11 @@ defmodule Bling.Providers.Square do
   @impl true
   def bill_usage_summary(sub, summary, creds) do
     location_id = creds[:location_id] || creds["location_id"]
-    customer = Bling.customer_from_stripe_id(sub.customer_id) || %{stripe_id: sub.customer_id, payment_id: nil}
+
+    customer =
+      Bling.customer_from_stripe_id(sub.customer_id) ||
+        %{stripe_id: sub.customer_id, payment_id: nil}
+
     rates = creds[:overage_rates] || creds["overage_rates"] || %{}
 
     line_items =

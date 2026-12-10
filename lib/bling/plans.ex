@@ -7,9 +7,10 @@ defmodule Bling.Plans do
     active_provider = to_string(provider || Bling.Provider.active_key())
 
     Bling.repo().all(
-      from p in plan_schema,
+      from(p in plan_schema,
         where: p.active == true and p.provider == ^active_provider,
         order_by: [asc: p.unit_amount]
+      )
     )
   end
 
@@ -52,5 +53,4 @@ defmodule Bling.Plans do
   def upsert_from_stripe(%Stripe.Price{} = price) do
     Bling.Provider.for_provider(:stripe)
   end
-
 end

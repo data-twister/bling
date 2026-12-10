@@ -10,7 +10,9 @@ defmodule Bling.PlansTest do
 
   describe "upsert_from_stripe/1" do
     test "inserts a licensed price and updates it on conflict" do
-      {:ok, product} = Stripe.Product.create(%{name: "Test Licensed Plan", metadata: %{"tier" => "pro"}})
+      {:ok, product} =
+        Stripe.Product.create(%{name: "Test Licensed Plan", metadata: %{"tier" => "pro"}})
+
       {:ok, price} =
         Stripe.Price.create(%{
           product: product.id,

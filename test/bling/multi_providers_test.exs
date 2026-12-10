@@ -115,5 +115,4 @@ defmodule BlingTest.MultiProviderTest do
     assert Subscriptions.valid?(sub) == false
     assert Bling.active_subscription(user) == nil
   end
-
 end

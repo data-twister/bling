@@ -46,13 +46,14 @@ defmodule Bling.SubscriptionBuilder do
     Stripe.Subscription.create(params, opts)
   end
 
-  defp maybe_default_payment_behavior(%__MODULE__{default_payment_method: pm, payment_behavior: "default_incomplete"} = t)
+  defp maybe_default_payment_behavior(
+         %__MODULE__{default_payment_method: pm, payment_behavior: "default_incomplete"} = t
+       )
        when is_binary(pm) and pm != "" do
     %{t | payment_behavior: "allow_incomplete"}
   end
 
   defp maybe_default_payment_behavior(t), do: t
-
 
   def customer(t, customer), do: %{t | customer: customer}
 

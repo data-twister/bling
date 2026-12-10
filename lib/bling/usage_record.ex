@@ -5,13 +5,13 @@ defmodule Bling.UsageRecord do
 
   @primary_key {:id, :binary_id, autogenerate: true}
   schema "bling_usage_records" do
-    field :customer_id, :string
-    field :customer_type, :string
-    field :provider, :string
-    field :event_name, :string
-    field :quantity, :decimal
-    field :idempotency_key, :string
-    field :invoiced_at, :utc_datetime
+    field(:customer_id, :string)
+    field(:customer_type, :string)
+    field(:provider, :string)
+    field(:event_name, :string)
+    field(:quantity, :decimal)
+    field(:idempotency_key, :string)
+    field(:invoiced_at, :utc_datetime)
 
     timestamps(type: :utc_datetime)
   end

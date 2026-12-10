@@ -33,7 +33,6 @@ defmodule Bling.Providers.Stripe do
 
     with {:ok, %{data: prices}} <- Stripe.Price.list(params, opts) do
       prices
-
       |> Enum.reject(&Map.has_key?(&1.metadata || %{}, "base_stripe_price_id"))
       |> Enum.each(&upsert_stripe_price(&1, opts))
 
@@ -305,7 +304,6 @@ defmodule Bling.Providers.Stripe do
     end
   end
 
-
   @impl true
   def bill_usage_summary(_sub, _summary, _creds), do: :ok
 
@@ -325,9 +323,11 @@ defmodule Bling.Providers.Stripe do
 
   @impl true
   def cancel_subscription(sub, opts, creds) do
-    params = Map.merge(Keyword.get(opts, :stripe, %{}) |> Map.new(), %{cancel_at_period_end: true})
+    params =
+      Map.merge(Keyword.get(opts, :stripe, %{}) |> Map.new(), %{cancel_at_period_end: true})
 
-    with {:ok, stripe_sub} <- Stripe.Subscription.update(sub.stripe_id, params, stripe_opts(creds)) do
+    with {:ok, stripe_sub} <-
+           Stripe.Subscription.update(sub.stripe_id, params, stripe_opts(creds)) do
       period_end =
         Map.get(stripe_sub, :current_period_end) ||
           stripe_sub
@@ -339,9 +339,8 @@ defmodule Bling.Providers.Stripe do
 
       ends_at =
         if period_end,
-           do: period_end |> DateTime.from_unix!() |> DateTime.truncate(:second),
-           else: nil
-
+          do: period_end |> DateTime.from_unix!() |> DateTime.truncate(:second),
+          else: nil
 
       {:ok, %{stripe_status: stripe_sub.status, ends_at: ends_at}}
     end
@@ -351,7 +350,8 @@ defmodule Bling.Providers.Stripe do
   def cancel_subscription_now(sub, opts, creds) do
     params = Keyword.get(opts, :stripe, %{}) |> Map.new()
 
-    with {:ok, stripe_sub} <- Stripe.Subscription.cancel(sub.stripe_id, params, stripe_opts(creds)) do
+    with {:ok, stripe_sub} <-
+           Stripe.Subscription.cancel(sub.stripe_id, params, stripe_opts(creds)) do
       {:ok, %{stripe_status: stripe_sub.status}}
     end
   end
@@ -360,8 +360,8 @@ defmodule Bling.Providers.Stripe do
   def resume_subscription(sub, opts, creds) do
     trial_end =
       if Bling.Subscriptions.trial?(sub),
-         do: DateTime.to_unix(sub.trial_ends_at),
-         else: :now
+        do: DateTime.to_unix(sub.trial_ends_at),
+        else: :now
 
     params =
       Map.merge(Keyword.get(opts, :stripe, %{}) |> Map.new(), %{
@@ -369,9 +369,9 @@ defmodule Bling.Providers.Stripe do
         trial_end: trial_end
       })
 
-    with {:ok, stripe_sub} <- Stripe.Subscription.update(sub.stripe_id, params, stripe_opts(creds)) do
+    with {:ok, stripe_sub} <-
+           Stripe.Subscription.update(sub.stripe_id, params, stripe_opts(creds)) do
       {:ok, %{stripe_status: stripe_sub.status}}
     end
   end
-
 end

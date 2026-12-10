@@ -83,7 +83,6 @@ defmodule Bling.Providers.Braintree do
     end
   end
 
-
   @impl true
   def cancel_subscription(sub, _opts, creds) do
     configure(creds)

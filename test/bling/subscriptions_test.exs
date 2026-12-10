@@ -281,7 +281,6 @@ defmodule BlingTest.SubscriptionsTest do
     assert Subscriptions.grace_period?(subscription) == true
   end
 
-
   defp assert_ended_subscription(subscription) do
     assert subscription.stripe_status == "canceled"
     assert subscription.ends_at != nil

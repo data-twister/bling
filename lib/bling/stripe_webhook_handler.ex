@@ -16,12 +16,20 @@ defmodule Bling.StripeWebhookHandler do
 
   defp handle("customer.deleted", %Stripe.Customer{} = event) do
     customer = Bling.customer_from_stripe_id(event.id)
+
     if customer do
       customer |> Customers.subscriptions() |> Enum.each(&Subscriptions.mark_as_cancelled/1)
+
       customer
-      |> Ecto.Changeset.change(%{stripe_id: nil, payment_id: nil, payment_last_four: nil, payment_type: nil})
+      |> Ecto.Changeset.change(%{
+        stripe_id: nil,
+        payment_id: nil,
+        payment_last_four: nil,
+        payment_type: nil
+      })
       |> Bling.repo().update!()
     end
+
     :ok
   end
 
@@ -30,7 +38,8 @@ defmodule Bling.StripeWebhookHandler do
     :ok
   end
 
-  defp handle(type, %Stripe.Price{} = price) when type in ["price.created", "price.updated", "price.deleted"] do
+  defp handle(type, %Stripe.Price{} = price)
+       when type in ["price.created", "price.updated", "price.deleted"] do
     Plans.upsert_from_stripe(price)
     :ok
   end
@@ -43,36 +52,45 @@ defmodule Bling.StripeWebhookHandler do
   defp handle("customer.subscription.created", %Stripe.Subscription{} = event) do
     repo = Bling.repo()
     sub_schema = Bling.subscription()
+
     unless repo.get_by(sub_schema, stripe_id: event.id) do
       customer = Bling.customer_from_stripe_id(event.customer)
-      subscription = customer
+
+      subscription =
+        customer
         |> Ecto.build_assoc(:subscriptions, %{provider: "stripe"})
         |> Subscriptions.subscription_struct_from_stripe_subscription(event)
         |> repo.insert!()
+
       Subscriptions.subscription_item_structs_from_stripe_items(event.items.data, subscription)
       |> Enum.each(&repo.insert!/1)
     end
+
     :ok
   end
 
   defp handle("customer.subscription.deleted", %Stripe.Subscription{} = event) do
     repo = Bling.repo()
+
     if subscription = repo.get_by(Bling.subscription(), stripe_id: event.id) do
       Subscriptions.mark_as_cancelled(subscription)
     end
+
     :ok
   end
 
   defp handle("customer.subscription.updated", %Stripe.Subscription{} = event) do
     repo = Bling.repo()
+
     if subscription = repo.get_by(Bling.subscription(), stripe_id: event.id) do
       if event.status == "incomplete_expired" do
         repo.delete(subscription)
       else
-        subscription = subscription
-        |> Subscriptions.subscription_struct_from_stripe_subscription(event)
-        |> repo.update!()
-        
+        subscription =
+          subscription
+          |> Subscriptions.subscription_struct_from_stripe_subscription(event)
+          |> repo.update!()
+
         Subscriptions.subscription_item_structs_from_stripe_items(event.items.data, subscription)
         |> Enum.each(fn item ->
           repo.insert!(item,
@@ -83,10 +101,14 @@ defmodule Bling.StripeWebhookHandler do
 
         import Ecto.Query, only: [from: 2]
         item_ids = Enum.map(event.items.data, & &1.id)
-        from(s in Bling.subscription_item(), where: s.subscription_id == ^subscription.id and s.stripe_id not in ^item_ids)
+
+        from(s in Bling.subscription_item(),
+          where: s.subscription_id == ^subscription.id and s.stripe_id not in ^item_ids
+        )
         |> repo.delete_all()
       end
     end
+
     :ok
   end
 

@@ -42,7 +42,7 @@ defmodule Mix.Tasks.Bling.Install do
     Mix.Generator.copy_template(stub_path, final_path, module_name: module_name)
   end
 
-    defp copy_subscription_schemas(project_directory, dep_directory, module_name) do
+  defp copy_subscription_schemas(project_directory, dep_directory, module_name) do
     sub_stub_path = Path.join([dep_directory, "stubs/subscription_schema.ex.stub"])
     sub_item_stub_path = Path.join([dep_directory, "stubs/subscription_item_schema.ex.stub"])
     plan_stub_path = Path.join([dep_directory, "stubs/plan_schema.ex.stub"])
@@ -89,6 +89,4 @@ defmodule Mix.Tasks.Bling.Install do
     |> String.replace(":", "")
     |> String.replace(" ", "")
   end
-
-
 end
